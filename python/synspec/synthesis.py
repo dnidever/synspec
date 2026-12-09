@@ -18,7 +18,7 @@ two =  " 2 "
 
 def synthesize(teff,logg,mh=0.0,am=0.0,cm=0.0,nm=0.0,vmicro=2.0,elems=None,
                wrange=[15000.0,17000.0],dw=0.1,fwhm=0.0,atmod=None,atmos_type='kurucz',
-               dospherical=True,linelists=None,solarisotopes=False,workdir=None,
+               dospherical=True,linelists=None,solarisotopes=False,ipfexo=None,workdir=None,
                save=False,verbose=False):
     """
     Code to synthesize a spectrum with Synspec.
@@ -41,6 +41,13 @@ def synthesize(teff,logg,mh=0.0,am=0.0,cm=0.0,nm=0.0,vmicro=2.0,elems=None,
        Microturbulence in km/s.  Default is 2 km/s.
     solarisotopes : bool, optional
        Use solar isotope ratios, else "giant" isotope ratios ( default False ).
+         Only used to pick the default molecular line list (gfMOLsun vs gfMOLgiant)
+         when linelists is not given; the isotope ratios are built into the lists.
+    ipfexo : int, optional
+       Synspec molecular partition-function switch, written to the tas file:
+         0 = Barklem & Collet / internal, 1 = ExoMol tables (these include the nuclear-spin
+         weight g_ns, which the molecular gf values lack), 2 = ExoMol divided by g_ns
+         (patched synspec only).  Default None = the binary's own default.
     elems : list, optional
        List of [element name, abundance] pairs.  The abundance is in [X/M].
     wrange : list, optional
@@ -87,7 +94,8 @@ def synthesize(teff,logg,mh=0.0,am=0.0,cm=0.0,nm=0.0,vmicro=2.0,elems=None,
     # Default linelists
     if linelists is None:
         linelistdir = utils.linelistsdir()
-        linelists = ['gfATO.19.11','gfMOLsun.20.11','gfTiO.20.11','H2O-8.20.11']
+        molist = 'gfMOLsun.20.11' if solarisotopes else 'gfMOLgiant.20.11'
+        linelists = ['gfATO.19.11',molist,'gfTiO.20.11','H2O-8.20.11']
         linelists = [os.path.join(linelistdir,l) for l in linelists]
         
     # Default abundances
@@ -146,7 +154,8 @@ def synthesize(teff,logg,mh=0.0,am=0.0,cm=0.0,nm=0.0,vmicro=2.0,elems=None,
         print('Using linelists:')
         print(linelists)
     flux,cont,wave = do_synspec(root,atmod,linelists,mh,am,abundances,wrange,dw,
-                                solarisotopes=solarisotopes,fwhm=fwhm,verbose=verbose)
+                                solarisotopes=solarisotopes,vmicro=vmicro,fwhm=fwhm,
+                                ipfexo=ipfexo,verbose=verbose)
 
     os.chdir(cwd)
     if not save:
@@ -163,7 +172,7 @@ def synthesize(teff,logg,mh=0.0,am=0.0,cm=0.0,nm=0.0,vmicro=2.0,elems=None,
 def do_synspec(root,atmod,linelists,mh,am,abundances,wrange,dw=None,
                solarisotopes=False,spherical=True,vmicro=2.0,vrot=0.0,
                fwhm=0.0,vmacro=0.0,steprot=0.0,stepfwhm=0.0,atom='ap18',
-               strength=1e-4,lte=None,verbose=False):
+               strength=1e-4,lte=None,ipfexo=None,verbose=False):
     """
     Runs Synspec for specified input parameters.
 
@@ -225,6 +234,10 @@ def do_synspec(root,atmod,linelists,mh,am,abundances,wrange,dw=None,
         can be LTE or NLTE, and this keyword will ignore the populations and compute
         assuming LTE for a input NLTE Tlusty model.
         (default None)
+    ipfexo : int, optional
+       Molecular partition-function switch written to the tas file (IPFEXO): 0 = Barklem &
+        Collet / internal, 1 = ExoMol (includes nuclear-spin weights), 2 = ExoMol / g_ns
+        (patched synspec only).  Default None = the binary's own default.
     verbose : bool, optional
        Verbose output to the screen.
 
@@ -310,6 +323,9 @@ def do_synspec(root,atmod,linelists,mh,am,abundances,wrange,dw=None,
             cutoff0=cutoff0,strength=strength,vmicro=vmicro,
             linelist=linelists,atmostype=atmostype)
     # Synspec control file
+    if ipfexo is not None:
+        nonstd = {} if nonstd is None else nonstd
+        nonstd['IPFEXO'] = int(ipfexo)
     writetas('tas',nd,linelists,nonstd=nonstd)               # non-std param. file
     create_links(linelists)                                  # auxiliary data
 
